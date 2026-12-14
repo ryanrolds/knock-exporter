@@ -50,6 +50,22 @@ func Verify(secret, header string, body []byte, now time.Time, tolerance time.Du
 	return nil
 }
 
+// SignatureTime returns the timestamp a signature header claims. It is only
+// trustworthy once Verify has matched the signature.
+func SignatureTime(header string) (time.Time, bool) {
+	timestamp, _, err := parseSignatureHeader(header)
+	if err != nil {
+		return time.Time{}, false
+	}
+
+	millis, err := strconv.ParseInt(timestamp, 10, 64)
+	if err != nil {
+		return time.Time{}, false
+	}
+
+	return time.UnixMilli(millis), true
+}
+
 func parseSignatureHeader(header string) (timestamp, signature string, err error) {
 	for _, part := range strings.Split(header, ",") {
 		key, value, found := strings.Cut(strings.TrimSpace(part), "=")

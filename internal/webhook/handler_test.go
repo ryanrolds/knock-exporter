@@ -198,3 +198,63 @@ func TestRejections(t *testing.T) {
 		t.Fatalf("rejected requests recorded %d event series", count)
 	}
 }
+
+func TestRejectionLogs(t *testing.T) {
+	handler, _ := newTestHandler(t, false)
+	body := `{"type":"message.sent","data":{}}`
+
+	tests := []struct {
+		name      string
+		signature string
+		want      []string
+	}{
+		{"stale", sign(testSecret, testNow.Add(-time.Hour), body), []string{
+			"result=stale_signature", "environment=production", "signature_age=1h0m0s", "tolerance=5m0s",
+			"signature_time=2026-12-14T11:00:00Z", "server_time=2026-12-14T12:00:00Z",
+		}},
+		{"from the future", sign(testSecret, testNow.Add(time.Hour), body), []string{"signature_age=-1h0m0s"}},
+		{"unknown secret", sign("nope", testNow, body), []string{"result=invalid_signature", "signature_age=0s"}},
+		{"unsigned", "", []string{"signature_header=missing"}},
+		{"malformed", "nope", []string{"signature_header=malformed"}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var logs bytes.Buffer
+			handler.logger = slog.New(slog.NewTextHandler(&logs, nil))
+
+			post(handler, body, tt.signature)
+
+			for _, want := range tt.want {
+				if !strings.Contains(logs.String(), want) {
+					t.Errorf("log missing %q: %s", want, logs.String())
+				}
+			}
+
+			if strings.Contains(logs.String(), testSecret) {
+				t.Errorf("log leaks the secret: %s", logs.String())
+			}
+		})
+	}
+}
+
+func TestAcceptedLog(t *testing.T) {
+	handler, _ := newTestHandler(t, false)
+	body := `{"id":"evt_1","type":"message.sent","data":{}}`
+
+	var logs bytes.Buffer
+	handler.logger = slog.New(slog.NewTextHandler(&logs, nil))
+
+	if code := post(handler, body, sign(testSecret, testNow.Add(-2*time.Second), body)); code != http.StatusNoContent {
+		t.Fatalf("got status %d", code)
+	}
+
+	for _, want := range []string{
+		"level=INFO", "result=accepted", "status=204", "environment=production",
+		"type=message.sent", "event_id=evt_1", "signature_age=2s",
+	} {
+		if !strings.Contains(logs.String(), want) {
+			t.Errorf("log missing %q: %s", want, logs.String())
+		}
+	}
+}

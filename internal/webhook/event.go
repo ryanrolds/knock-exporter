@@ -12,6 +12,7 @@ const (
 
 // Event is the envelope Knock posts for every outbound webhook.
 type Event struct {
+	ID        string          `json:"id"`
 	Type      string          `json:"type"`
 	Data      json.RawMessage `json:"data"`
 	EventData json.RawMessage `json:"event_data"`
